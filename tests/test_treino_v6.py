@@ -201,6 +201,64 @@ class RegistroTests(unittest.TestCase):
         self.assertEqual(historico[0]['volume_total'], 125)
         self.assertNotEqual(historico[0]['id'], historico[1]['id'])
 
+    def test_resumo_ausente_nao_cria_arquivos(self):
+        saida = io.StringIO()
+        with contextlib.redirect_stdout(saida):
+            self.assertEqual(app.main(['--resumo', '--historico', str(self.path)]), 0)
+        self.assertIn('Sessões encontradas: 0', saida.getvalue())
+        self.assertEqual(list(self.path.parent.iterdir()), [])
+
+    def test_resumo_filtra_e_preserva_historico_legado(self):
+        legado = {'aluno': 'José', 'exercicios': []}
+        outro = {'aluno': 'Outra Pessoa', 'exercicios': []}
+        self.path.write_text(json.dumps([legado, outro]), encoding='utf-8')
+        original = self.path.read_bytes()
+        saida = io.StringIO()
+        with contextlib.redirect_stdout(saida):
+            self.assertEqual(app.main([
+                '--resumo', '--historico', str(self.path), '--aluno', '  JOSÉ '
+            ]), 0)
+        self.assertIn('Sessões encontradas: 1', saida.getvalue())
+        self.assertIn('não registrado', saida.getvalue())
+        self.assertNotIn('Outra Pessoa', saida.getvalue())
+        self.assertEqual(self.path.read_bytes(), original)
+        self.assertEqual(list(self.path.parent.iterdir()), [self.path])
+
+    def test_resumo_mostra_so_dez_em_ordem_inversa(self):
+        sessoes = [{'aluno': f'Pessoa {n:02}', 'exercicios': [], 'volume_total': n}
+                  for n in range(11)]
+        self.path.write_text(json.dumps(sessoes), encoding='utf-8')
+        saida = io.StringIO()
+        with contextlib.redirect_stdout(saida):
+            app.mostrar_resumo(self.path)
+        linhas = [linha for linha in saida.getvalue().splitlines() if linha.startswith('- ')]
+        self.assertEqual(len(linhas), 10)
+        self.assertIn('Pessoa 10:', linhas[0])
+        self.assertIn('Pessoa 01:', linhas[-1])
+        self.assertIn('Sessões encontradas: 11', saida.getvalue())
+
+    def test_cli_registra_e_consulta_arquivo_alternativo(self):
+        destino = self.path.parent / 'Treino_v6.py'
+        destino.write_bytes(Path(app.__file__).read_bytes())
+        alternativo = self.path.with_name('agenda-alternativa.json')
+        cmd = [sys.executable, str(destino), '--historico', str(alternativo)]
+        novo = subprocess.run(cmd, input='Teste\n1\nRemada\n1\n12,5\n10\ns\n',
+                              capture_output=True, text=True, timeout=10)
+        self.assertEqual(novo.returncode, 0, novo.stdout + novo.stderr)
+        self.assertTrue(alternativo.exists())
+        self.assertFalse(self.path.exists())
+        resumo = subprocess.run(cmd + ['--resumo', '--aluno', 'teste'],
+                                capture_output=True, text=True, timeout=10)
+        self.assertEqual(resumo.returncode, 0, resumo.stdout + resumo.stderr)
+        self.assertIn('Teste: 1 exercício(s)', resumo.stdout)
+        self.assertIn('125.0 kg', resumo.stdout)
+
+    def test_filtro_sem_resumo_falha_antes_de_gravar(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as erro:
+            app.main(['--aluno', 'Teste', '--historico', str(self.path)])
+        self.assertEqual(erro.exception.code, 2)
+        self.assertEqual(list(self.path.parent.iterdir()), [])
+
 
 if __name__ == '__main__':
     unittest.main()
