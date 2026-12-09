@@ -23,6 +23,18 @@ Cargas aceitam vírgula ou ponto decimal, com até três casas, sem separadores 
 
 Carga zero significa ausência de carga externa. Um exercício com peso corporal pode ter volume externo zero e ainda exigir esforço elevado. A métrica carga × repetições não mede trabalho mecânico, intensidade relativa ou qualidade do estímulo; não compare exercícios distintos apenas pelo total. Defina uma convenção consistente para halteres, máquinas e exercícios unilaterais.
 
+## Consultar o histórico sem alterá-lo
+
+```powershell
+python .\Treino_v6.py --resumo
+python .\Treino_v6.py --resumo --aluno "Aluno de teste"
+python .\Treino_v6.py --resumo --historico "C:\DadosPrivados\treinos.json"
+```
+
+O resumo conta as sessões correspondentes, mostra as dez mais recentes em ordem de gravação e não cria nem altera arquivos. Sessões antigas sem um volume total mostram “não registrado”. O filtro compara o nome completo sem distinguir maiúsculas de minúsculas. Não é uma conta de usuário.
+
+O parâmetro `--historico` também serve para registrar em outro arquivo. Use uma pasta privada já existente, fora do repositório, especialmente se usar um nome personalizado. O histórico continua sendo texto simples.
+
 ## O que foi corrigido
 
 - Todas as perguntas e o armazenamento do exercício permanecem dentro da repetição correta.
