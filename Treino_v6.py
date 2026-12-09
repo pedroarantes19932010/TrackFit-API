@@ -1,9 +1,11 @@
 """Registro local de treinos. Execute: python Treino_v6.py (Python 3.10+)."""
 
+import argparse
 import json
 import math
 import os
 import re
+import sys
 import tempfile
 from contextlib import contextmanager
 from datetime import datetime
@@ -234,8 +236,8 @@ def escrever_atomicamente(caminho, conteudo):
             temporario.unlink(missing_ok=True)
 
 
-def salvar_sessao(sessao, caminho=ARQUIVO_HISTORICO):
-    caminho = Path(caminho).resolve()
+def salvar_sessao(sessao, caminho=None):
+    caminho = Path(ARQUIVO_HISTORICO if caminho is None else caminho).resolve()
     with bloquear_historico(caminho):
         historico, original = ler_historico(caminho)
         # A mesma sessão pode ser reenviada após uma falha sem gerar duplicação.
@@ -254,12 +256,44 @@ def salvar_sessao(sessao, caminho=ARQUIVO_HISTORICO):
         escrever_atomicamente(caminho, conteudo)
 
 
-def main():
+def mostrar_resumo(caminho, aluno=None):
+    """Mostra até dez sessões em ordem de gravação, sem criar arquivos."""
+    historico, _ = ler_historico(caminho)
+    if aluno is not None:
+        historico = [
+            sessao for sessao in historico
+            if sessao["aluno"].strip().casefold() == aluno.casefold()
+        ]
+    print(f"Sessões encontradas: {len(historico)}")
+    if not historico:
+        return
+    print("Últimas sessões registradas (da mais recente à mais antiga):")
+    for sessao in reversed(historico[-10:]):
+        nome = "".join(c if c.isprintable() else "?" for c in sessao["aluno"]) or "(sem nome)"
+        total = sessao.get("volume_total")
+        volume = f"{total} kg" if type(total) in (int, float) else "não registrado"
+        quantidade = len(sessao["exercicios"])
+        print(f"- {nome}: {quantidade} exercício(s) | Volume de carga externa: {volume}")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="TrackFit — registro local de treinos")
+    parser.add_argument("--resumo", action="store_true", help="Mostra as últimas sessões sem gravar.")
+    parser.add_argument("--aluno", help="Filtra o resumo por nome exato, sem diferenciar maiúsculas.")
+    parser.add_argument("--historico", type=Path, help="Usa outro arquivo JSON de histórico.")
+    # main() também é usado por testes e outros módulos, sem herdar seus argumentos.
+    args = parser.parse_args([] if argv is None else argv)
+    if args.aluno is not None and (not args.resumo or not args.aluno.strip()):
+        parser.error("--aluno exige --resumo e um nome não vazio.")
+    caminho = args.historico if args.historico is not None else ARQUIVO_HISTORICO
     print("TrackFit — registro local de treinos")
-    print(f"Histórico: {ARQUIVO_HISTORICO}")
-    print("Use Ctrl+C para cancelar. Carga 0 registra ausência de carga externa.")
+    print(f"Histórico: {caminho}")
     try:
-        ler_historico(ARQUIVO_HISTORICO)  # Identifica corrupção antes de pedir o treino.
+        if args.resumo:
+            mostrar_resumo(caminho, None if args.aluno is None else args.aluno.strip())
+            return 0
+        print("Use Ctrl+C para cancelar. Carga 0 registra ausência de carga externa.")
+        ler_historico(caminho)  # Identifica corrupção antes de pedir o treino.
         sessao = coletar_sessao()
         print(f"\nResumo: {sessao['aluno']} — {len(sessao['exercicios'])} exercícios")
         print(f"Volume de carga externa da sessão: {sessao['volume_total']:g} kg")
@@ -268,7 +302,7 @@ def main():
             return 0
         while True:
             try:
-                salvar_sessao(sessao)
+                salvar_sessao(sessao, caminho)
                 break
             except OSError as erro:
                 print(f"Não foi possível confirmar o salvamento: {erro}")
@@ -288,4 +322,4 @@ def main():
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(sys.argv[1:]))
